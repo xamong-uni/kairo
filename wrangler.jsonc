@@ -1,0 +1,6 @@
+// Cloudflare Workers로 정적 파일만 내보낸다(서버 코드 없음).
+{
+  "name": "kairo",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./", "not_found_handling": "single-page-application" }
+}
