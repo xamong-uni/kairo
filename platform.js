@@ -13,18 +13,20 @@ const err=(code,message)=>Object.assign(new Error(message),{code});
 function loginScreen(){
   return new Promise(resolve=>{
     const el=document.createElement("div");el.id="login";
-    el.innerHTML=`<div class="lg-in"><h1>Kairo</h1><p>이메일로 로그인 링크를 보내 드려요. 링크를 누르면 이 휴대폰에서 바로 열려요.</p>
-    <form id="lg-f"><label><span>이메일</span><input type="email" name="email" required autocomplete="email" inputmode="email"></label><button>로그인 링크 받기</button></form>
-    <form id="lg-c" hidden><p id="lg-msg"></p><label><span>메일에 숫자 코드가 있으면</span><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10"></label><button>코드로 로그인</button></form>
+    el.innerHTML=`<div class="lg-in"><h1>Kairo</h1><p>이메일과 비밀번호로 로그인해요. 처음이면 「처음이에요, 가입하기」를 눌러 주세요.</p>
+    <form id="lg-f"><label><span>이메일</span><input type="email" name="email" required autocomplete="email" inputmode="email"></label>
+    <label><span>비밀번호 (6자 이상)</span><input type="password" name="pw" required minlength="6" autocomplete="current-password"></label>
+    <button name="in">로그인</button><button type="button" id="lg-up" class="sub">처음이에요, 가입하기</button></form>
     <p id="lg-err" role="alert"></p></div>`;
     document.body.appendChild(el);
-    let email="";
-    el.querySelector("#lg-f").addEventListener("submit",async e=>{e.preventDefault();email=e.target.email.value.trim();const b=e.target.querySelector("button");b.disabled=true;
-      const {error}=await sb.auth.signInWithOtp({email,options:{emailRedirectTo:location.origin+location.pathname}});b.disabled=false;
-      if(error){el.querySelector("#lg-err").textContent="보내지 못했어요: "+error.message;return}
-      el.querySelector("#lg-err").textContent="";el.querySelector("#lg-c").hidden=false;el.querySelector("#lg-msg").textContent=email+"로 메일을 보냈어요. 메일의 링크를 누르면 로그인돼요.";});
-    el.querySelector("#lg-c").addEventListener("submit",async e=>{e.preventDefault();const token=e.target.code.value.trim();if(!token)return;
-      const {error}=await sb.auth.verifyOtp({email,token,type:"email"});if(error)el.querySelector("#lg-err").textContent="코드가 맞지 않아요: "+error.message;});
+    const f=el.querySelector("#lg-f"),msg=t=>el.querySelector("#lg-err").textContent=t;
+    const busy=on=>f.querySelectorAll("button").forEach(b=>b.disabled=on);
+    const ko=m=>/Invalid login credentials/i.test(m)?"이메일이나 비밀번호가 맞지 않아요.":/already registered/i.test(m)?"이미 가입한 이메일이에요. 로그인을 눌러 주세요.":/Email not confirmed/i.test(m)?"메일 확인이 아직 안 됐어요. Supabase에서 「Confirm email」을 꺼 주세요.":/rate limit/i.test(m)?"잠시 뒤 다시 해 주세요.":m;
+    f.addEventListener("submit",async e=>{e.preventDefault();busy(true);msg("");
+      const {error}=await sb.auth.signInWithPassword({email:f.email.value.trim(),password:f.pw.value});busy(false);if(error)msg(ko(error.message))});
+    el.querySelector("#lg-up").addEventListener("click",async()=>{if(!f.reportValidity())return;busy(true);msg("");
+      const {data,error}=await sb.auth.signUp({email:f.email.value.trim(),password:f.pw.value});busy(false);
+      if(error){msg(ko(error.message));return}if(!data.session)msg("가입했어요. 메일 확인이 켜져 있어 아직 들어갈 수 없어요. Supabase에서 「Confirm email」을 꺼 주세요.")});
     const {data:{subscription}}=sb.auth.onAuthStateChange((ev,session)=>{if(session){subscription.unsubscribe();el.remove();resolve(session.user)}});
   });
 }
