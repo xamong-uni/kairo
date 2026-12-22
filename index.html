@@ -783,7 +783,7 @@ async function run(text,spoken){
     if(spoken&&voiceOn&&tts)tts.speak(ans,{language:"ko"}).catch(()=>{});
   }catch(e){group=null;if(g.length)undoStack.push(g);lastErr=((e&&e.code)||"")+" "+((e&&e.message)||e);busy=false;
     if(g.length){toast("Claude가 중간에 멈췄어요. 적힌 것까지는 남았어요.",{err:true,undo:true})}
-    else{lastErr="Claude "+lastErr;localRun(text,spoken)}}
+    else{lastErr="Claude "+lastErr;localRun(text,spoken,whyAI(e))}}
   busy=false;
 }
 /* Claude 없이 적기: 말 모양으로 PLAN·DO·SEE를 나눈다 */
@@ -793,10 +793,24 @@ function hourOf(q,h,min){h=+h;min=min==="반"?30:+(min||0);
   if(q==="새벽"){if(h<H0)h+=24}else if(/오후|저녁|밤/.test(q||"")){if(h<12)h+=12}else if(!q){if(h>=1&&h<=6)h+=12}
   if(q==="점심"&&h<6)h+=12;return h*60+min}
 const TP="(오전|오후|아침|점심|저녁|밤|새벽)?\\s*(\\d{1,2})\\s*시\\s*(반|(\\d{1,2})\\s*분)?";
+function whyAI(e){const m=String((e&&e.message)||e||"");
+  if(/ANTHROPIC_API_KEY|no_key/.test(m))return"Cloudflare에 AI 키가 아직 없어요";
+  if(/허락된 계정|forbidden/.test(m))return"ALLOWED_EMAILS에 이 이메일이 없어요";
+  if(e&&e.code==="cancelled")return"AI 답이 45초를 넘겼어요";
+  if(/credit|billing/i.test(m))return"Anthropic 크레딧이 없어요";
+  if(/api[-_ ]?key|authentication/i.test(m))return"AI 키가 맞지 않아요";
+  if(/login|로그인/.test(m))return"로그인이 풀렸어요";
+  return"AI 오류: "+m.slice(0,50)}
+const WANT=/(추가|넣어|잡아|등록|계획|일정|예정|할 거|할거|해야)/;
+function cleanPlan(r){return r.replace(/^\s*(오늘|사이에|동안|에)\s*/g,"").replace(/^\s*(사이에|동안|에)\s*/,"")
+  .replace(/\s*(을|를|도)?\s*(계획|일정)?\s*(에|을|를|으로)?\s*(추가|넣어|잡아|등록)\s*(해)?\s*(줘요|줘|주세요|줄래)?$/,"")
+  .replace(/\s*(계획|일정)\s*(이야|있어)?$/,"").replace(/\s*(을|를)$/,"").trim()}
 function parseOne(t){
   t=t.trim().replace(/[.!?]+$/,"");if(!t)return null;
   let m=t.match(new RegExp(TP+"\\s*(?:부터|에서|~|-)\\s*"+TP+"\\s*(?:까지)?"));
   if(m){let s=hourOf(m[1],m[2],m[4]||m[3]),e=hourOf(m[5]||m[1],m[6],m[8]||m[7]);if(m[5]==null&&e<=s&&e+720>s)e+=720;if(e<=s)e+=1440;
+    if(WANT.test(t)&&!/(했어요|했어|했다|했음)$/.test(t)){const r=cleanPlan(t.replace(m[0]," ").replace(/\s+/g," ").trim())||"계획";
+      return{kind:"plan",text:r,h:Math.max(H0,Math.min(H1-1,Math.floor(s/60))),st:"todo",cat:guessCat(r)}}
     const rest=t.replace(m[0],"").replace(/^\s*(에|동안)\s*/,"").replace(/\s*(을|를)?\s*(했어요|했어|했다|했음|함|하는 중|중)$/,"").trim()||"기록";
     return{kind:"do",text:rest,s,e:Math.min(e,H1*60),cat:guessCat(rest)}}
   if(/(하자|말자|해야지|하지 말자|해야겠다)$/.test(t))return{kind:"feedback",text:t};
@@ -804,10 +818,11 @@ function parseOne(t){
   m=t.match(new RegExp(TP+"\\s*(?:에|부터)?\\s*"));let h=null,rest=t;
   if(m&&m[2]){h=Math.floor(hourOf(m[1],m[2],m[4]||m[3])/60);rest=t.replace(m[0],"").trim()}
   const done=/(했어요|했어|했다|했음|끝냈다|끝냈어)$/.test(rest);
+  if(WANT.test(rest)&&!done)rest=cleanPlan(rest)||rest;
   rest=rest.replace(/\s*(을|를)?\s*(할 거야|할거야|할 거예요|해야 해|해야지|하기|할 예정|예정|했어요|했어|했다|했음|끝냈다|끝냈어)$/,"").trim()||t;
   if(h==null){const n=new Date().getHours();h=n<H0?n+24:n}
   return{kind:"plan",text:rest,h:Math.max(H0,Math.min(H1-1,h)),st:done?"done":"todo",cat:guessCat(rest)}}
-function localRun(text,spoken){
+function localRun(text,spoken,why){
   if(!canWrite()){keepText(text);return}
   const parts=text.split(/\s*(?:[,.!?\n]|그리고|그 다음에|그다음에)\s*/).map(parseOne).filter(Boolean);if(!parts.length)return;
   const d=cur&&cur<=today()?cur:today();const g=[];group=g;const said=[];
@@ -816,7 +831,7 @@ function localRun(text,spoken){
     else if(p.kind==="plan"){x.plan.push({id:uid(),text:p.text,h:p.h,cat:p.cat,st:p.st});said.push(`PLAN ${pad(p.h%24)}시 ${p.text}`)}
     else{const f=p.kind==="feedback"?"feedback":"see";x[f]=x[f]?x[f]+"\n"+p.text:p.text;said.push((f==="feedback"?"빨간 펜 ":"SEE ")+p.text)}}});
   group=null;if(g.length){undoStack.push(g);if(undoStack.length>40)undoStack.shift()}
-  if(cur!==d){cur=d}render();const msg="적었어요: "+said.join(" · ");toast(msg,{undo:g.length>0});
+  if(cur!==d){cur=d}render();const msg=(why?why+". 규칙으로 적었어요: ":"적었어요: ")+said.join(" · ");toast(msg,{undo:g.length>0,err:!!why});
   if(spoken&&voiceOn&&tts)tts.speak(said.join(", ")+" 적었어요",{language:"ko"}).catch(()=>{})}
 /* Claude 없이도 적은 글은 잃지 않는다: 오늘 PLAN 지금 시간 줄에 그대로 */
 function plainSave(text,msg){const d=today(),h=new Date().getHours(),hh=h<H0?h+24:h;const g=[];group=g;
