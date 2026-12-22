@@ -1,6 +1,13 @@
-// Cloudflare Workers로 정적 파일만 내보낸다(서버 코드 없음).
+// Cloudflare Worker: 정적 화면(assets) + /api/agent(Claude 부르기).
+// 비밀 값은 대시보드 Settings → Variables and Secrets에 둔다: ANTHROPIC_API_KEY, ALLOWED_EMAILS(쉼표로 구분).
 {
   "name": "kairo",
+  "main": "src/worker.js",
   "compatibility_date": "2026-12-01",
-  "assets": { "directory": "./", "not_found_handling": "single-page-application" }
+  "assets": { "directory": "./", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+  "vars": {
+    "SUPABASE_URL": "https://mejxbydylzuwzkurlbii.supabase.co",
+    "SUPABASE_KEY": "sb_publishable_D1TRpVbNRGUnKRkeynKoqw_OzwHKTlr"
+  },
+  "keep_vars": true
 }

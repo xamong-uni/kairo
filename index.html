@@ -753,6 +753,7 @@ function prompt(text){
   return `너는 사용자의 PDS(Plan·Do·See) 다이어리 비서다. 사용자의 말을 듣고 도구로 다이어리를 기록·수정·조회한 뒤, 한국어로 짧게(1~2문장, 소리 내어 읽기 좋게) 답한다. 마크다운·이모지 쓰지 말 것.
 지금: ${ymd(n)} (${WD[n.getDay()]}) ${pad(n.getHours())}:${pad(n.getMinutes())}. 다이어리의 하루는 새벽 3시에 시작해 다음날 새벽 3시에 끝난다(오늘 다이어리 날짜: ${today()}). 주는 일요일에 시작한다. 화면에 열린 날짜: ${cur}.
 규칙:
+- "추가해줘/넣어줘/잡아줘/계획/할 거야"는 add_plan이다. 시간 범위(예: 오후 8시에서 9시까지)가 있으면 시작 시각을 hour로(20) 넣고 글에는 할 일만 적는다(예: "성경읽기"). "옮겨줘"는 update_plan으로 hour를 바꾸고, "지워줘/빼줘"는 read_days로 id를 찾아 delete:true.
 - "~했어/했다"처럼 한 일은 add_do, "~할 거야/해야 해/계획"은 add_plan, 느낀 점·반성은 write_see(pen blue), 스스로에게 하는 다짐·피드백("~하자", "~하지 말자")은 write_see(pen red).
 - 한 일을 말하면 같은 날 PLAN 중 핵심 낱말이 같고 시간이 겹치거나 시간이 없는 항목을 update_plan으로 done으로 바꾼다. 그런 후보가 둘 이상이면 바꾸지 말고 어느 것인지 묻는다.
 - 시간이 하나만 있으면(예: 10시에 회의) DO는 1시간으로 잡는다. 시간이 없는 PLAN은 hour 없이 추가.
@@ -782,7 +783,7 @@ async function run(text,spoken){
     if(spoken&&voiceOn&&tts)tts.speak(ans,{language:"ko"}).catch(()=>{});
   }catch(e){group=null;if(g.length)undoStack.push(g);lastErr=((e&&e.code)||"")+" "+((e&&e.message)||e);busy=false;
     if(g.length){toast("Claude가 중간에 멈췄어요. 적힌 것까지는 남았어요.",{err:true,undo:true})}
-    else plainSave(text,e&&e.code==="not_granted"?"Claude 사용 허락이 꺼져 있어 PLAN에 그대로 적었어요.":e&&e.code==="rate_limited"?"Claude가 바빠서 PLAN에 그대로 적었어요.":"Claude가 답하지 못해 PLAN에 그대로 적었어요.")}
+    else{lastErr="Claude "+lastErr;localRun(text,spoken)}}
   busy=false;
 }
 /* Claude 없이 적기: 말 모양으로 PLAN·DO·SEE를 나눈다 */

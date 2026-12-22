@@ -118,6 +118,36 @@ function makeTts(){
 /* ---------- 파일 받기 ---------- */
 const downloads=Object.freeze({save({filename,data,mimeType="application/json"}){const b=new Blob([data],{type:mimeType}),a=document.createElement("a");a.href=URL.createObjectURL(b);a.download=filename;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);return Promise.resolve({status:"saved"})}});
 
+/* ---------- Claude: /api/agent(Worker)를 거쳐 부르고, 도구는 이 화면에서 실행한다 ---------- */
+function makeSample(){
+  if(!sb||location.protocol==="file:")return null;
+  async function sample(input,{tools=[],signal}={}){
+    const {data:{session}}=await sb.auth.getSession();if(!session)throw err("not_granted","로그인이 필요해요");
+    const messages=typeof input==="string"?[{role:"user",content:input}]:input.map(m=>({role:m.role,content:m.content}));
+    const defs=tools.map(t=>({name:t.name,description:t.description||"",input_schema:t.inputSchema||{type:"object",properties:{}}}));
+    const byName=Object.fromEntries(tools.map(t=>[t.name,t]));let text="";
+    for(let turn=0;turn<8;turn++){
+      let r;try{r=await fetch("api/agent",{method:"POST",signal,headers:{"content-type":"application/json",authorization:"Bearer "+session.access_token},body:JSON.stringify({messages,tools:defs})})}
+      catch(e){if(signal&&signal.aborted)throw err("cancelled","the call was cancelled");throw err("unavailable",String(e&&e.message||e))}
+      let res={};try{res=await r.json()}catch(_){}
+      if(!r.ok){const m=(res.error&&(res.error.message||res.error.code))||("HTTP "+r.status);
+        throw err(r.status===401||r.status===403?"not_granted":r.status===429||r.status===529?"rate_limited":r.status===503&&res.error&&res.error.code==="no_key"?"unavailable":"unavailable",m)}
+      if(res.stop_reason==="refusal")throw err("refused","Claude가 이 요청을 처리하지 않았어요");
+      const content=res.content||[];messages.push({role:"assistant",content});
+      text=content.filter(b=>b.type==="text").map(b=>b.text).join("").trim()||text;
+      if(res.stop_reason!=="tool_use")return{text,truncated:res.stop_reason==="max_tokens"};
+      const results=[];
+      for(const b of content){if(b.type!=="tool_use")continue;const t=byName[b.name];
+        try{if(!t)throw new Error("없는 도구: "+b.name);const out=await t.execute(b.input||{});results.push({type:"tool_result",tool_use_id:b.id,content:JSON.stringify(out===undefined?{ok:true}:out)})}
+        catch(e){results.push({type:"tool_result",tool_use_id:b.id,content:String(e&&e.message||e),is_error:true})}}
+      messages.push({role:"user",content:results});
+    }
+    return{text:text||"처리했어요.",truncated:true};
+  }
+  sample.limits=async()=>({images:false,webSearch:false});
+  return sample;
+}
+
 const made={};
 function use(name){
   if(!(name in made))made[name]=(async()=>{
@@ -125,6 +155,7 @@ function use(name){
     if(name==="dictation")return makeDictation();
     if(name==="tts")return makeTts();
     if(name==="downloads")return downloads;
+    if(name==="sample")return makeSample();
     return null})();
   return made[name];
 }
