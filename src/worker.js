@@ -13,8 +13,10 @@ async function agent(req, env) {
   const u = await fetch(env.SUPABASE_URL + "/auth/v1/user", { headers: { apikey: env.SUPABASE_KEY, authorization: auth } });
   if (!u.ok) return json({ error: { code: "login" } }, 401);
   const user = await u.json();
-  const allowed = String(env.ALLOWED_EMAILS || "").split(",").map(s => s.trim().toLowerCase()).filter(Boolean);
-  if (!allowed.includes(String(user.email || "").toLowerCase())) return json({ error: { code: "forbidden", message: "AI 사용이 허락된 계정이 아니에요" } }, 403);
+  const allowed = String(env.ALLOWED_EMAILS || "").split(/[,;\s]+/).map(s => s.replace(/["'<>]/g, "").trim().toLowerCase()).filter(Boolean);
+  const me = String(user.email || "").toLowerCase();
+  if (!allowed.length) return json({ error: { code: "no_allow", message: "ALLOWED_EMAILS 값이 서버에 없어요" } }, 403);
+  if (!allowed.includes(me)) return json({ error: { code: "forbidden", message: "ALLOWED_EMAILS에 적힌 주소가 로그인한 " + me + " 와 달라요" } }, 403);
 
   const raw = await req.text();
   if (raw.length > MAX_BODY) return json({ error: { code: "too_large" } }, 413);
